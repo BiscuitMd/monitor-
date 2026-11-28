@@ -1,0 +1,13 @@
+[Unit]
+Description=Pengirim log monitor serangan (Node.js)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/ddos-monitor
+EnvironmentFile=/opt/ddos-monitor/.env
+ExecStart=/usr/bin/node /opt/ddos-monitor/monitor.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
