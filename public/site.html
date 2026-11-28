@@ -21,7 +21,7 @@
   h1 { font:900 40px/.9 "Archivo Black", Impact, sans-serif; text-transform:uppercase; letter-spacing:-1px; margin:14px 0 12px; text-shadow:5px 5px 0 var(--pink); animation:stomp .5s cubic-bezier(.2,1.8,.4,1) both; word-break:break-all; }
   @keyframes stomp { 0%{transform:translateY(-40px) rotate(-5deg);opacity:0} 100%{transform:rotate(-1.5deg);opacity:1} }
 
-  .bar { display:inline-block; background:var(--ink); color:var(--green); font:700 12px "Space Mono", monospace; padding:4px 10px; border:3px solid var(--ink); }
+  .bar { display:inline-block; background:var(--ink); color:var(--green); font:700 12px "Space Mono", monospace; padding:4px 10px; border:3px solid var(--ink); word-break:break-word; max-width:100%; }
   .bar.off { color:var(--red); }
   .bar.blink { animation:blink 1s steps(2) infinite; }
   @keyframes blink { 50%{opacity:.25} }
@@ -49,6 +49,7 @@
   .ip { font-weight:900; text-decoration:underline; text-decoration-thickness:3px; }
   .meta { font-size:12px; margin-top:4px; word-break:break-word; }
   .time { float:right; font-size:12px; }
+  .empty { color:var(--white); padding:8px; }
 </style>
 </head>
 <body>
@@ -67,14 +68,17 @@
 <script>
 const params = new URLSearchParams(location.search);
 const TOKEN = params.get('k') || localStorage.getItem('k');
-const ID = params.get('id');
+const ID = Number(params.get('id'));
 if (TOKEN) localStorage.setItem('k', TOKEN);
 const $ = s => document.querySelector(s);
 const seen = new Set();
 let total = 0, danger = 0, blocked = 0, lastTs = null;
 
 const esc = s => String(s ?? '-').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function setNum(id, n){ const el = $('#'+id); if (el.textContent != n){ el.textContent = n; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); } }
+function setNum(id, n) {
+  const el = $('#' + id);
+  if (el.textContent != n) { el.textContent = n; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+}
 
 function renderEvent(e) {
   const div = document.createElement('div');
@@ -92,8 +96,9 @@ function renderEvent(e) {
 }
 
 async function loadSite() {
-  const list = await (await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}`)).json();
-  const t = list.find(x => String(x.id) === ID);
+  const r = await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}`);
+  const list = await r.json().catch(() => []);
+  const t = Array.isArray(list) ? list.find(x => Number(x.id) === ID) : null;
   $('#title').textContent = t ? t.domain : 'Tidak ditemukan';
 }
 
@@ -101,8 +106,9 @@ async function poll() {
   try {
     const q = lastTs ? `&since=${encodeURIComponent(lastTs)}` : '';
     const r = await fetch(`/api/events?k=${encodeURIComponent(TOKEN)}&target=${ID}${q}`);
-    if (!r.ok) throw new Error(r.status);
-    const rows = (await r.json()).reverse();
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.status);
+    const rows = [...data].reverse();
     for (const e of rows) {
       if (seen.has(e.id)) continue;
       seen.add(e.id); total++;
@@ -110,7 +116,7 @@ async function poll() {
       if (e.action === 'DIBLOKIR') blocked++;
       lastTs = e.ts;
       $('#feed').prepend(renderEvent(e));
-      if (e.label === 'BERBAHAYA' && Notification.permission === 'granted')
+      if (e.label === 'BERBAHAYA' && 'Notification' in window && Notification.permission === 'granted')
         new Notification('SERANGAN!', { body: `${e.ip} → ${e.path}` });
     }
     setNum('total', total); setNum('danger', danger); setNum('blocked', blocked);
