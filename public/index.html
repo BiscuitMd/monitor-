@@ -25,7 +25,7 @@
   @keyframes stomp { 0%{transform:translateY(-60px) rotate(-6deg);opacity:0} 100%{transform:rotate(-2deg);opacity:1} }
   @keyframes jitter { 0%,100%{transform:rotate(-2deg)} 20%{transform:rotate(-2deg) translate(3px,-2px)} 40%{transform:rotate(-1deg) translate(-2px,2px)} 60%{transform:rotate(-2deg)} }
 
-  .bar { display:inline-block; background:var(--ink); color:var(--green); font:700 12px "Space Mono", monospace; padding:4px 10px; border:3px solid var(--ink); }
+  .bar { display:inline-block; background:var(--ink); color:var(--green); font:700 12px "Space Mono", monospace; padding:4px 10px; border:3px solid var(--ink); word-break:break-word; max-width:100%; }
   .bar.off { color:var(--red); }
   .bar.blink { animation:blink 1s steps(2) infinite; }
   @keyframes blink { 50%{opacity:.25} }
@@ -39,7 +39,6 @@
   .btn:hover { animation:shake .4s steps(4) infinite; }
   .btn:active { transform:translate(6px,6px); box-shadow:0 0 0 var(--ink); }
   @keyframes shake { 25%{transform:translate(-2px,1px)} 75%{transform:translate(2px,-1px)} }
-  .btn.big { width:100%; font-size:20px; padding:16px; background:var(--green); }
 
   .list { display:flex; flex-direction:column; gap:12px; margin-top:14px; }
   .site { display:flex; justify-content:space-between; align-items:center; gap:10px; background:var(--green); border:4px solid var(--ink); box-shadow:6px 6px 0 var(--ink); padding:12px; color:var(--ink); text-decoration:none; font:900 17px "Archivo Black", Impact, sans-serif; animation:slam .35s cubic-bezier(.2,1.6,.4,1) both; transition:transform .08s steps(2), box-shadow .08s steps(2); }
@@ -50,7 +49,6 @@
   @keyframes slam { 0%{transform:scale(.5);opacity:0} 100%{transform:none;opacity:1} }
   .none { font:700 14px "Space Mono", monospace; margin-top:12px; }
 
-  /* Modal tambah domain */
   .modal { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; padding:16px; z-index:10; }
   .modal.open { display:flex; }
   .modal .panel { background:var(--paper); border:4px solid var(--ink); box-shadow:12px 12px 0 var(--pink); padding:18px; width:100%; max-width:440px; animation:pop .3s cubic-bezier(.2,1.6,.4,1) both; }
@@ -61,7 +59,7 @@
   .row { display:flex; gap:10px; }
   .row .btn { flex:1; font-size:14px; padding:12px 8px; }
   .btn.cancel { background:var(--white); }
-  .err { background:var(--red); color:var(--white); border:3px solid var(--ink); padding:6px 8px; margin-bottom:10px; display:none; }
+  .err { background:var(--red); color:var(--white); border:3px solid var(--ink); padding:6px 8px; margin-bottom:10px; display:none; word-break:break-word; }
 </style>
 </head>
 <body>
@@ -97,26 +95,30 @@ const TOKEN = new URLSearchParams(location.search).get('k') || localStorage.getI
 if (TOKEN) localStorage.setItem('k', TOKEN);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num = v => { const n = Number(v); return Number.isInteger(n) ? n : null; };
 
 async function load() {
   try {
     const r = await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}`);
-    if (!r.ok) throw new Error(r.status);
-    const list = await r.json();
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.status);
     $('#status').textContent = 'LIVE'; $('#status').className = 'bar';
-    $('#empty').style.display = list.length ? 'none' : 'block';
-    $('#list').innerHTML = list.map(t => `
-      <a class="site" href="/site.html?id=${t.id}&k=${encodeURIComponent(TOKEN)}">
+    $('#empty').style.display = data.length ? 'none' : 'block';
+    $('#list').innerHTML = data.map(t => {
+      const id = num(t.id);
+      return `
+      <a class="site" href="/site.html?id=${id}&k=${encodeURIComponent(TOKEN)}">
         <span>${esc(t.domain)}<br><small>${esc(t.path || '/')}</small></span>
-        <button class="del" onclick="event.preventDefault();del(${t.id})">X</button>
-      </a>`).join('');
+        <button class="del" onclick="event.preventDefault();del(${id})">X</button>
+      </a>`;
+    }).join('');
   } catch (err) {
     $('#status').textContent = 'ERROR ' + err.message; $('#status').className = 'bar off';
   }
 }
 
 async function del(id) {
-  if (!confirm('Hapus domain ini?')) return;
+  if (id === null || !confirm('Hapus domain ini?')) return;
   await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}&id=${id}`, { method: 'DELETE' });
   load();
 }
@@ -128,17 +130,25 @@ $('#modal').onclick = e => { if (e.target.id === 'modal') $('#modal').classList.
 $('#addForm').addEventListener('submit', async e => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.target));
-  const r = await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  if (!r.ok) {
-    const err = $('#err'); err.textContent = 'Gagal: domain tidak valid'; err.style.display = 'block';
-    return;
+  const errEl = $('#err');
+  try {
+    const r = await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      errEl.textContent = 'Gagal: ' + (data.error || r.status);
+      errEl.style.display = 'block';
+      return;
+    }
+    e.target.reset();
+    errEl.style.display = 'none';
+    $('#modal').classList.remove('open');
+    load();
+  } catch (err) {
+    errEl.textContent = 'Gagal: ' + err.message;
+    errEl.style.display = 'block';
   }
-  e.target.reset();
-  $('#err').style.display = 'none';
-  $('#modal').classList.remove('open');
-  load();
 });
 
 load();
