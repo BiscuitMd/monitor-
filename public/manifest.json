@@ -1,0 +1,9 @@
+{
+  "name": "Monitor Serangan",
+  "short_name": "Monitor",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffe600",
+  "theme_color": "#ffe600",
+  "icons": []
+}
