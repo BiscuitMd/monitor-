@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffe600">
+<title>LOG SERVER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Mono:wght@700&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#ffe600; --ink:#000; --white:#fff; --red:#ff2e2e; --blue:#2b59ff; --green:#00e06b; --pink:#ff3ea5; }
+  * { box-sizing:border-box; border-radius:0 !important; }
+  body {
+    margin:0; background:var(--paper); color:var(--ink);
+    font:700 14px/1.4 "Space Mono", ui-monospace, monospace;
+    padding:calc(env(safe-area-inset-top) + 14px) 14px calc(env(safe-area-inset-bottom) + 24px);
+    max-width:780px; margin-inline:auto; overflow-x:hidden;
+  }
+  a.back { display:inline-block; font:900 14px "Archivo Black", Impact, sans-serif; text-transform:uppercase; color:var(--ink); background:var(--white); border:4px solid var(--ink); padding:6px 12px; box-shadow:4px 4px 0 var(--ink); text-decoration:none; transition:transform .08s steps(2); }
+  a.back:hover { transform:translate(-2px,-2px); }
+  h1 { font:900 40px/.9 "Archivo Black", Impact, sans-serif; text-transform:uppercase; letter-spacing:-1px; margin:14px 0 12px; text-shadow:5px 5px 0 var(--pink); animation:stomp .5s cubic-bezier(.2,1.8,.4,1) both; word-break:break-all; }
+  @keyframes stomp { 0%{transform:translateY(-40px) rotate(-5deg);opacity:0} 100%{transform:rotate(-1.5deg);opacity:1} }
+
+  .bar { display:inline-block; background:var(--ink); color:var(--green); font:700 12px "Space Mono", monospace; padding:4px 10px; border:3px solid var(--ink); }
+  .bar.off { color:var(--red); }
+  .bar.blink { animation:blink 1s steps(2) infinite; }
+  @keyframes blink { 50%{opacity:.25} }
+
+  .box { background:var(--white); border:4px solid var(--ink); box-shadow:10px 10px 0 var(--ink); padding:14px; margin:18px 0; animation:drop .5s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes drop { from{transform:translateY(24px);opacity:0} to{transform:none;opacity:1} }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
+  .stat { border:4px solid var(--ink); padding:10px; box-shadow:5px 5px 0 var(--ink); transition:transform .1s steps(2); }
+  .stat:hover { transform:translateY(-3px) rotate(-1deg); }
+  .stat small { font:700 11px "Space Mono", monospace; text-transform:uppercase; display:block; }
+  .stat b { font:900 36px/1 "Archivo Black", Impact, sans-serif; display:block; margin-top:4px; }
+  .s-total { background:var(--green); } .s-danger { background:var(--red); color:var(--white); } .s-block { background:var(--blue); color:var(--white); }
+  .bump { animation:bump .3s steps(4); }
+  @keyframes bump { 50%{transform:scale(1.18) rotate(-4deg)} }
+
+  #feed { background:var(--ink); border:4px solid var(--ink); box-shadow:10px 10px 0 var(--pink); height:60vh; overflow:auto; padding:10px; display:flex; flex-direction:column; gap:10px; }
+  .ev { background:var(--white); border:4px solid var(--ink); padding:10px; animation:hit .3s cubic-bezier(.2,1.4,.4,1) both; }
+  @keyframes hit { 0%{transform:translateX(-40px) skewX(-6deg);opacity:0} 100%{transform:none;opacity:1} }
+  .ev.BERBAHAYA { background:var(--red); color:var(--white); }
+  .ev.MENCURIGAKAN { background:#ffb300; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:6px; }
+  .tag { border:3px solid var(--ink); padding:1px 6px; font:900 11px "Archivo Black", sans-serif; background:var(--white); color:var(--ink); }
+  .tag.DIBLOKIR { background:var(--blue); color:var(--white); }
+  .tag.DITERIMA { background:var(--green); }
+  .ip { font-weight:900; text-decoration:underline; text-decoration-thickness:3px; }
+  .meta { font-size:12px; margin-top:4px; word-break:break-word; }
+  .time { float:right; font-size:12px; }
+</style>
+</head>
+<body>
+<a class="back" href="/">← Kembali</a>
+<h1 id="title">Memuat...</h1>
+<span id="status" class="bar blink">CONNECTING</span>
+
+<div class="box stats">
+  <div class="stat s-total"><small>Total</small><b id="total">0</b></div>
+  <div class="stat s-danger"><small>Berbahaya</small><b id="danger">0</b></div>
+  <div class="stat s-block"><small>Diblokir</small><b id="blocked">0</b></div>
+</div>
+
+<div class="box"><div id="feed"></div></div>
+
+<script>
+const params = new URLSearchParams(location.search);
+const TOKEN = params.get('k') || localStorage.getItem('k');
+const ID = params.get('id');
+if (TOKEN) localStorage.setItem('k', TOKEN);
+const $ = s => document.querySelector(s);
+const seen = new Set();
+let total = 0, danger = 0, blocked = 0, lastTs = null;
+
+const esc = s => String(s ?? '-').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function setNum(id, n){ const el = $('#'+id); if (el.textContent != n){ el.textContent = n; el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); } }
+
+function renderEvent(e) {
+  const div = document.createElement('div');
+  div.className = `ev ${esc(e.label)}`;
+  div.innerHTML = `
+    <div class="tags">
+      <span class="tag">${esc(e.label)}</span>
+      <span class="tag ${esc(e.action)}">${esc(e.action)}</span>
+      <span class="tag">${esc(e.status)}</span>
+    </div>
+    <span class="time">${new Date(e.ts).toLocaleTimeString('id-ID')}</span>
+    <div>IP <span class="ip">${esc(e.ip)}</span> ${esc(e.method)} ${esc(e.path)}</div>
+    <div class="meta">${esc(e.reason)} | ${esc(e.ua)}</div>`;
+  return div;
+}
+
+async function loadSite() {
+  const list = await (await fetch(`/api/targets?k=${encodeURIComponent(TOKEN)}`)).json();
+  const t = list.find(x => String(x.id) === ID);
+  $('#title').textContent = t ? t.domain : 'Tidak ditemukan';
+}
+
+async function poll() {
+  try {
+    const q = lastTs ? `&since=${encodeURIComponent(lastTs)}` : '';
+    const r = await fetch(`/api/events?k=${encodeURIComponent(TOKEN)}&target=${ID}${q}`);
+    if (!r.ok) throw new Error(r.status);
+    const rows = (await r.json()).reverse();
+    for (const e of rows) {
+      if (seen.has(e.id)) continue;
+      seen.add(e.id); total++;
+      if (e.label === 'BERBAHAYA') danger++;
+      if (e.action === 'DIBLOKIR') blocked++;
+      lastTs = e.ts;
+      $('#feed').prepend(renderEvent(e));
+      if (e.label === 'BERBAHAYA' && Notification.permission === 'granted')
+        new Notification('SERANGAN!', { body: `${e.ip} → ${e.path}` });
+    }
+    setNum('total', total); setNum('danger', danger); setNum('blocked', blocked);
+    const st = $('#status'); st.textContent = 'LIVE'; st.className = 'bar';
+  } catch (err) {
+    const st = $('#status'); st.textContent = 'ERROR ' + err.message; st.className = 'bar off';
+  }
+}
+
+if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+loadSite();
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>
